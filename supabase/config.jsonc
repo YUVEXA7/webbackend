@@ -1,0 +1,35 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Local development stack for the Yuvexa backend. Schema migrations are
+  // owned by Alembic (alembic/), and the catalog seed is run by
+  // `python -m app.db.seed`, so Supabase CLI migrations/seeds are disabled.
+  "project_id": "yuvexa-backend",
+
+  "api": {
+    "enabled": true,
+    "port": 54321
+  },
+
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    "migrations": {
+      "enabled": false
+    },
+    "seed": {
+      "enabled": false
+    }
+  },
+
+  "auth": {
+    "enabled": true,
+    "site_url": "http://localhost:5173",
+    "additional_redirect_urls": ["http://localhost:5173", "http://localhost:5173/**"],
+    "minimum_password_length": 8
+  },
+
+  "storage": {
+    "enabled": true
+  }
+}
