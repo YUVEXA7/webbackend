@@ -1,0 +1,145 @@
+{
+  "info": {
+    "_postman_id": "8f0b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "name": "Yuvexa Web Backend",
+    "description": "Base Postman collection for the Yuvexa API. Start the API locally, select the local environment, and run the Health folder. Feature folders (auth, courses, enrollments, playback, payments, admin) are added in later phases.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "description": "Liveness and readiness probes. Readiness returns 200 when Postgres is reachable and 503 when the database is not configured or unavailable.",
+      "item": [
+        {
+          "name": "Liveness",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"service is healthy\", function () {",
+                  "    pm.expect(body.status).to.eql(\"ok\");",
+                  "    pm.expect(body.service).to.be.a(\"string\");",
+                  "    pm.expect(body.version).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "pm.test(\"request id header is present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\");",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/health/live",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "description": "Liveness probe. Returns 200 while the API process is running."
+          },
+          "response": []
+        },
+        {
+          "name": "Readiness",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 503\", function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"request id header is present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\");",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"service is ready\", function () {",
+                  "        pm.expect(body.status).to.eql(\"ok\");",
+                  "        pm.expect(body.checks.database).to.eql(\"ok\");",
+                  "    });",
+                  "} else {",
+                  "    pm.test(\"readiness error follows the error envelope\", function () {",
+                  "        pm.expect(body.error.code).to.eql(\"service_unavailable\");",
+                  "        pm.expect(body.error.details.database).to.eql(\"unavailable\");",
+                  "        pm.expect(body.error.request_id).to.eql(pm.response.headers.get(\"X-Request-ID\"));",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/health/ready",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "description": "Readiness probe. Returns 200 when the database responds to SELECT 1, otherwise 503."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
