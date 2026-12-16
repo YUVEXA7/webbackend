@@ -24,6 +24,8 @@ RUN groupadd --system app \
 
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
+COPY alembic.ini ./
+COPY alembic ./alembic
 COPY app ./app
 
 USER app

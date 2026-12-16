@@ -12,6 +12,7 @@
 htmlcov
 tests
 postman
+supabase
 README.md
 requirements-dev.txt
 pyproject.toml
