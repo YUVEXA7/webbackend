@@ -12,9 +12,11 @@ import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
@@ -23,6 +25,9 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+
+from app.core.config import Settings
+from app.main import create_app
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ALEMBIC_INI = PROJECT_ROOT / "alembic.ini"
@@ -142,3 +147,32 @@ async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     session_factory = async_sessionmaker(db_engine, expire_on_commit=False)
     async with session_factory() as session:
         yield session
+
+
+@pytest.fixture
+def api_app(
+    migrated_database: str,
+    supabase_url: str,
+    jwt_secret: str,
+) -> FastAPI:
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        log_level="WARNING",
+        database_url=migrated_database,
+        supabase_url=supabase_url,
+        supabase_jwt_secret=jwt_secret,
+        cors_origins=[],
+    )
+    return create_app(settings)
+
+
+@pytest.fixture
+async def api_client(api_app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    async with api_app.router.lifespan_context(api_app):
+        transport = httpx.ASGITransport(app=api_app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as client:
+            yield client
