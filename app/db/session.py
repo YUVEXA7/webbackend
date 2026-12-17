@@ -1,12 +1,19 @@
-"""Async database engine and readiness checks."""
+"""Async database engine, sessions, and readiness checks."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 logger = logging.getLogger("app.db")
 
@@ -19,10 +26,22 @@ class Database:
         self._engine: AsyncEngine | None = (
             create_async_engine(url, pool_pre_ping=True) if url else None
         )
+        self._session_factory: async_sessionmaker[AsyncSession] | None = (
+            async_sessionmaker(self._engine, expire_on_commit=False) if self._engine else None
+        )
 
     @property
     def configured(self) -> bool:
         return self._engine is not None
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        """Yield an async session, closing it when the context exits."""
+
+        if self._session_factory is None:
+            raise RuntimeError("Database is not configured.")
+        async with self._session_factory() as session:
+            yield session
 
     async def ping(self) -> bool:
         if self._engine is None:

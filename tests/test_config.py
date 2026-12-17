@@ -17,6 +17,7 @@ _ENV_KEYS = (
     "DATABASE_URL",
     "SUPABASE_URL",
     "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_JWT_SECRET",
     "RAZORPAY_KEY_ID",
     "RAZORPAY_KEY_SECRET",
     "RAZORPAY_WEBHOOK_SECRET",
@@ -69,6 +70,7 @@ def test_environment_values_are_parsed_and_normalized(
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("LOG_LEVEL", "debug")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "   ")
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", "  local-secret  ")
     monkeypatch.setenv(
         "CORS_ORIGINS",
         "http://localhost:5173, https://app.example.com/",
@@ -83,6 +85,7 @@ def test_environment_values_are_parsed_and_normalized(
 
     assert settings.log_level == "DEBUG"
     assert settings.supabase_service_role_key is None
+    assert settings.supabase_jwt_secret == "local-secret"
     assert settings.cors_origins == [
         "http://localhost:5173",
         "https://app.example.com",

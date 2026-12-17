@@ -30,6 +30,7 @@ _OPTIONAL_STRING_FIELDS = (
     "database_url",
     "supabase_url",
     "supabase_service_role_key",
+    "supabase_jwt_secret",
     "razorpay_key_id",
     "razorpay_key_secret",
     "razorpay_webhook_secret",
@@ -79,6 +80,9 @@ class Settings(BaseSettings):
     database_url: str | None = None
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
+    # Optional legacy/local Supabase shared JWT secret (HS256). New Supabase
+    # projects use asymmetric signing keys verified through JWKS instead.
+    supabase_jwt_secret: str | None = None
 
     razorpay_key_id: str | None = None
     razorpay_key_secret: str | None = None

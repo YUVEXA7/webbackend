@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.health import router as health_router
 from app.api.v1.router import api_v1_router
+from app.core.auth import SupabaseJWTVerifier
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -59,6 +60,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = Database(
         settings.database_url,
         ping_timeout=settings.db_health_timeout_seconds,
+    )
+    app.state.jwt_verifier = SupabaseJWTVerifier(
+        supabase_url=settings.supabase_url,
+        jwt_secret=settings.supabase_jwt_secret,
     )
 
     register_exception_handlers(app)
