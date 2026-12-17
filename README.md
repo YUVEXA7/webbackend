@@ -2,13 +2,15 @@
 
 Production API for the Yuvexa website and student studio.
 
-> **Status: Phase 0 and Phase 1 implemented.** The FastAPI foundation, health
-> probes, settings validation, error envelope, CORS, structured logging, tests,
-> Docker image, and CI are in place. Phase 1 adds the PostgreSQL schema managed
-> by Alembic, row level security, profile/updated-at triggers, and an idempotent
-> seed for the six existing courses. Course prices remain unset (`NULL`).
-> Auth, catalog, enrollment, Bunny Stream playback, payments, and admin APIs are
-> planned for later phases.
+> **Status: Phases 0–2 implemented.** The FastAPI foundation, health probes,
+> settings validation, error envelope, CORS, structured logging, tests, Docker
+> image, and CI are in place. Phase 1 adds the PostgreSQL schema managed by
+> Alembic, row level security, profile/updated-at triggers, and an idempotent
+> seed for the six existing courses. Phase 2 adds Supabase JWT verification
+> (JWKS with an optional legacy HS256 fallback), student profile endpoints, the
+> public course catalog, and contact submission storage. Course prices remain
+> unset (`NULL`) and checkout stays disabled. Enrollment, Bunny Stream playback,
+> payments, admin APIs, and email notifications are planned for later phases.
 
 ## Workspace
 
@@ -32,7 +34,7 @@ Frontend work is paused while the backend is built.
 | --- | --- |
 | API | FastAPI (Python 3.12) |
 | Database | Supabase Postgres |
-| Auth | Supabase Auth (JWT verified via JWKS in Phase 2) |
+| Auth | Supabase Auth (JWT verified via JWKS, optional legacy HS256 fallback) |
 | Non-video file storage | Supabase Storage (private buckets) |
 | Course video | Bunny Stream (1080p master, adaptive HLS, token auth) |
 | ORM and migrations | SQLAlchemy 2 async + Alembic |
@@ -70,26 +72,36 @@ backend/
 ├── alembic.ini
 ├── app/
 │   ├── api/
+│   │   ├── deps.py               # database session, JWT auth, current profile
 │   │   ├── routes/health.py      # /health/live, /health/ready
-│   │   └── v1/router.py          # /api/v1 base router for later phases
+│   │   └── v1/
+│   │       ├── contact.py        # POST /api/v1/contact
+│   │       ├── courses.py        # GET /api/v1/courses, /courses/{slug}
+│   │       ├── me.py             # GET/PATCH /api/v1/me
+│   │       └── router.py         # /api/v1 router
 │   ├── core/
+│   │   ├── auth.py               # Supabase JWT verifier (JWKS + HS256 fallback)
 │   │   ├── config.py             # pydantic-settings configuration
 │   │   ├── errors.py             # AppError + consistent error envelope
 │   │   ├── logging.py            # structured JSON logging
 │   │   └── middleware.py         # request IDs, request logs, 500 safety net
 │   ├── db/
 │   │   ├── base.py               # declarative Base, naming conventions, mixins
-│   │   ├── session.py            # async engine + readiness ping
+│   │   ├── session.py            # async engine, session factory, readiness ping
 │   │   ├── seed.py               # idempotent catalog seed CLI
 │   │   └── seed_data.py          # six-course canonical catalog data
 │   ├── models/                   # SQLAlchemy models for all 11 app tables
-│   ├── schemas/health.py
+│   ├── schemas/
+│   │   ├── contact.py
+│   │   ├── course.py
+│   │   ├── health.py
+│   │   └── profile.py
 │   └── main.py                   # create_app() factory and `app` entrypoint
 ├── postman/                      # base collection + local environment template
 ├── supabase/config.jsonc         # local Supabase stack configuration
 ├── tests/
 │   ├── test_*.py                 # unit tests (no external services required)
-│   └── integration/              # PostgreSQL migration/RLS/constraint/seed tests
+│   └── integration/              # PostgreSQL schema/seed + API endpoint tests
 ├── .env.example
 ├── Dockerfile
 ├── requirements.txt
@@ -121,7 +133,11 @@ The first `supabase start` downloads the local Supabase images. The repository
 keeps Supabase CLI migrations and seeds disabled in `supabase/config.jsonc`;
 Alembic and `python -m app.db.seed` own those steps. `.env.example` already
 points `DATABASE_URL` at the local Supabase Postgres port with the asyncpg
-scheme.
+scheme and `SUPABASE_URL` at the local API. `npx supabase status -o env` prints
+the local keys; copy the local `SERVICE_ROLE_KEY` into
+`SUPABASE_SERVICE_ROLE_KEY` in `.env` when server-side Supabase admin access is
+needed (Phase 2 endpoints themselves only need `DATABASE_URL` and
+`SUPABASE_URL`).
 
 Check the running API:
 
@@ -139,6 +155,36 @@ To use a plain PostgreSQL 16/17 instance instead of Supabase, point
 `DATABASE_URL` at it and run the same Alembic and seed commands. The
 Supabase-specific `auth.users` FK and signup trigger are applied only when an
 `auth.users` table exists; RLS is still enabled on every app table.
+
+### Local auth testing
+
+Current local Supabase CLI stacks issue `ES256` access tokens verified through
+the local JWKS endpoint (`http://127.0.0.1:54321/auth/v1/.well-known/jwks.json`),
+so `SUPABASE_JWT_SECRET` can stay blank locally. `SUPABASE_JWT_SECRET` is only
+needed for legacy hosted projects that still sign `HS256` tokens.
+
+1. Open Studio at `http://127.0.0.1:54323` and create a user under
+   **Authentication → Users** (auto-confirm the email so it can sign in
+   immediately). The `on_auth_user_created` trigger creates its
+   `public.profiles` row with `role = student`.
+2. Get an access token using the password grant and the local `ANON_KEY` (or
+   `PUBLISHABLE_KEY`) from `npx supabase status -o env`:
+
+   ```bash
+   curl -s -X POST "http://127.0.0.1:54321/auth/v1/token?grant_type=password" \
+     -H "apikey: <local ANON_KEY or PUBLISHABLE_KEY>" \
+     -H "Content-Type: application/json" \
+     -d '{"email":"student@example.com","password":"your-local-password"}'
+   ```
+
+3. Copy `access_token` from the response into the Postman environment variable
+   `access_token` (or send it as `Authorization: Bearer <access_token>`) and
+   call `GET /api/v1/me` with the API running. Leave `access_token` empty to
+   verify the `401` behavior instead.
+
+The API verifies tokens locally through JWKS and never calls Supabase Auth to
+validate requests. `SUPABASE_JWT_SECRET` is optional and only enables the
+env-gated `HS256` fallback for legacy projects.
 
 `.env` is gitignored. Never commit real secrets.
 
@@ -244,6 +290,7 @@ required values are missing, if `SUPABASE_URL` is not HTTPS, or if
 | `DATABASE_URL` | `postgresql+asyncpg://...` connection string (local Supabase default port `54322`) |
 | `SUPABASE_URL` | Supabase project/local API URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase admin key (never expose to browser) |
+| `SUPABASE_JWT_SECRET` | Optional legacy Supabase HS256 JWT secret; leave blank for JWKS projects (new hosted projects and current local CLI) |
 | `RAZORPAY_KEY_ID` | Razorpay key ID (server-side use) |
 | `RAZORPAY_KEY_SECRET` | Razorpay key secret (server-only) |
 | `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook signing secret (server-only) |
@@ -289,13 +336,17 @@ DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:55432/yuvexa_test 
 ```
 
 Integration tests cover migration creation, RLS/policies and role privileges,
-the profile and `updated_at` triggers, constraint failures, and seed
-idempotency (including preservation of prices, publication flags, and video
-metadata).
+the profile and `updated_at` triggers, constraint failures, seed idempotency
+(including preservation of prices, publication flags, and video metadata), and
+the Phase 2 API routes (catalog visibility and field exposure, profile
+read/update rules, and contact submission storage). Unit tests cover JWT
+verification (HS256, ES256/RS256 via JWKS, claim checks, key refresh/failure
+handling), request validation, and authentication/error behavior.
 
 ### Postman / Newman
 
-Start the API locally, then run the base collection:
+Start the API locally against the migrated and seeded database, then run the
+collection:
 
 ```bash
 npx newman run postman/Yuvexa-Web-Backend.postman_collection.json \
@@ -304,7 +355,11 @@ npx newman run postman/Yuvexa-Web-Backend.postman_collection.json \
 
 The local environment template contains no secrets. The readiness request
 accepts either `200` (database up) or `503` (database not configured locally)
-and checks that the response follows the error envelope when unavailable.
+and checks that the response follows the error envelope when unavailable. The
+Courses and Contact folders expect the seeded database to be available. Leave
+`access_token` empty to verify the Profile folder's `401` responses, or set it
+to a Supabase Auth access token (see Local auth testing) to exercise successful
+profile reads and updates.
 
 ## Docker
 
@@ -328,19 +383,84 @@ process. The image runs as a non-root `app` user and has a healthcheck against
 - `alembic check` against the migrated CI database
 - Docker image build (not pushed)
 
-## Phase 0 API behavior (still current)
+## API behavior
 
 Implemented endpoints:
 
 ```text
 GET    /health/live
 GET    /health/ready
+
+GET    /api/v1/courses
+GET    /api/v1/courses/{slug}
+
+GET    /api/v1/me
+PATCH  /api/v1/me
+
+POST   /api/v1/contact
 ```
+
+### Health
 
 - `GET /health/live` → `200` with `status`, `service`, and `version`.
 - `GET /health/ready` → runs `SELECT 1` with a bounded timeout; `200` with
   `{"status": "ok", "checks": {"database": "ok"}}` or `503` when the database is
   not configured/unavailable.
+
+### Authentication
+
+- The API does not implement signup, login, password reset, or token issuance.
+  The frontend authenticates with Supabase Auth and sends the Supabase access
+  token as `Authorization: Bearer <token>`.
+- Tokens are verified locally: asymmetric `ES256`/`RS256` tokens use the
+  project's JWKS (`{SUPABASE_URL}/auth/v1/.well-known/jwks.json`, cached and
+  refreshed on rotation), validated for signature, issuer
+  (`{SUPABASE_URL}/auth/v1`), audience (`authenticated`), expiry, and a UUID
+  `sub`. Legacy `HS256` tokens are accepted only when `SUPABASE_JWT_SECRET` is
+  configured; current local Supabase stacks and new hosted projects use
+  asymmetric JWKS tokens.
+- Authorization uses `profiles.role` from Postgres, never Supabase user
+  metadata or the token's role claim.
+- Missing, malformed, expired, or invalid tokens return `401 unauthorized` with
+  `WWW-Authenticate: Bearer`. If `SUPABASE_URL` is not configured or JWKS
+  cannot be loaded, protected endpoints return `503 auth_unavailable`.
+
+### Public catalog
+
+- `GET /api/v1/courses` returns published courses ordered by `sort_order`,
+  including `id`, `slug`, `sort_order`, `title`, `badge`, `summary`,
+  `topics_label`, `card_tags`, `meta`, `price_paise`, and
+  `checkout_available`. Unpublished courses are omitted.
+- `GET /api/v1/courses/{slug}` returns the published course detail including
+  `intro`, `roles_label`, `roles`, `projects_label`, `projects`, `note`, and
+  published `modules` (`id`, `position`, `title`, `description`) ordered by
+  position. Unpublished courses or unknown slugs return `404 course_not_found`;
+  unpublished modules are omitted.
+- Catalog responses never expose Bunny Stream fields (`video_provider`,
+  `video_asset_id`, `video_status`, `duration_seconds`) or internal flags.
+- `price_paise` stays `null` until authoritative prices are supplied, so
+  `checkout_available` is `false` and no prices are invented.
+
+### Profile
+
+- `GET /api/v1/me` returns the authenticated user's profile: `id`, `email`,
+  `full_name`, `phone`, `role`, `created_at`, and `updated_at`. Rows are
+  created by the `auth.users` trigger; a valid token with no profile returns
+  `404 profile_not_found`.
+- `PATCH /api/v1/me` accepts only `full_name` and `phone` (including `null` or
+  blank values to clear a field). `email`, `role`, `id`, and unknown fields
+  are rejected with `422 validation_error`. `email` and `role` are immutable
+  from this endpoint.
+
+### Contact
+
+- `POST /api/v1/contact` accepts `name`, `email`, optional `phone`, optional
+  `subject`, and `message`. It trims required fields, validates the email,
+  stores the submission in `contact_submissions` with `status = 'new'`, and
+  returns `201 {"status": "received"}`. Email notifications are not sent yet.
+
+### Cross-cutting behavior
+
 - Every response carries an `X-Request-ID` header. A valid incoming
   `X-Request-ID` (`[A-Za-z0-9._-]{1,128}`) is preserved; otherwise a UUID is
   generated.
@@ -368,22 +488,9 @@ GET    /health/ready
 
 ## Planned API surface
 
-Implemented now:
-
-```text
-GET    /health/live
-GET    /health/ready
-```
-
 Planned for later phases:
 
 ```text
-GET    /api/v1/courses
-GET    /api/v1/courses/{slug}
-
-GET    /api/v1/me
-PATCH  /api/v1/me
-
 GET    /api/v1/me/enrollments
 GET    /api/v1/me/enrollments/{course_id}/modules/{module_id}/playback
 PUT    /api/v1/me/enrollments/{course_id}/modules/{module_id}
@@ -391,7 +498,6 @@ PUT    /api/v1/me/enrollments/{course_id}/modules/{module_id}
 POST   /api/v1/payments/orders
 POST   /api/v1/payments/verify
 POST   /api/v1/webhooks/razorpay
-POST   /api/v1/contact
 
 # Admin
 POST   /api/v1/admin/courses
@@ -422,11 +528,13 @@ prices.
 
 ## Next phases
 
+- **Phase 0 (done):** FastAPI foundation, health probes, settings, errors,
+  logging, CORS, Docker, CI, and tests.
 - **Phase 1 (done):** local Supabase configuration, SQLAlchemy models, Alembic
   migrations, RLS, triggers, constraints, and idempotent six-course seed with
   `price_paise = null`.
-- **Phase 2:** Supabase JWT verification via JWKS, profiles, public catalog,
-  and contact endpoint.
+- **Phase 2 (done):** Supabase JWT verification via JWKS (optional HS256
+  fallback), profiles, public catalog, and contact endpoint.
 - **Phase 3:** enrollments, progress, and enrollment-checked Bunny playback
   token endpoint.
 - **Phase 4:** admin APIs, pricing, manual enrollment, audit logs, and

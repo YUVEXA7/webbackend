@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "8f0b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
     "name": "Yuvexa Web Backend",
-    "description": "Base Postman collection for the Yuvexa API. Start the API locally, select the local environment, and run the Health folder. Feature folders (auth, courses, enrollments, playback, payments, admin) are added in later phases.",
+    "description": "Yuvexa API collection. Start the API locally against the migrated and seeded local Supabase database, select the local environment, and run the folders. Set the environment's access_token to a Supabase Auth access token to test authenticated profile requests; when it is empty the collection verifies the 401 response.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -124,6 +124,545 @@
               ]
             },
             "description": "Readiness probe. Returns 200 when the database responds to SELECT 1, otherwise 503."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Courses",
+      "description": "Public catalog endpoints. Requires a migrated and seeded database.",
+      "item": [
+        {
+          "name": "List courses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"request id header is present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\");",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});",
+                  "",
+                  "pm.test(\"returns published catalog entries without internal fields\", function () {",
+                  "    pm.expect(body).to.be.an(\"array\");",
+                  "    pm.expect(body.length).to.be.above(0);",
+                  "    body.forEach(function (course) {",
+                  "        pm.expect(course.slug).to.be.a(\"string\");",
+                  "        pm.expect(course.title).to.be.a(\"string\");",
+                  "        pm.expect(course.price_paise).to.eql(null);",
+                  "        pm.expect(course.checkout_available).to.eql(false);",
+                  "        pm.expect(course).to.not.have.property(\"is_published\");",
+                  "        pm.expect(course).to.not.have.property(\"video_asset_id\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/courses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "courses"
+              ]
+            },
+            "description": "List published courses ordered by sort_order. Prices stay null and checkout stays disabled until real prices exist."
+          },
+          "response": []
+        },
+        {
+          "name": "Get course",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"request id header is present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\");",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});",
+                  "",
+                  "pm.test(\"returns public course detail\", function () {",
+                  "    pm.expect(body.slug).to.eql(\"embedded-systems\");",
+                  "    pm.expect(body.modules).to.be.an(\"array\");",
+                  "    pm.expect(body.modules[0]).to.have.all.keys(\"id\", \"position\", \"title\", \"description\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/courses/embedded-systems",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "courses",
+                "embedded-systems"
+              ]
+            },
+            "description": "Get one published course with its published modules. Bunny Stream fields are not exposed."
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown course",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"course_not_found error envelope\", function () {",
+                  "    pm.expect(body.error.code).to.eql(\"course_not_found\");",
+                  "    pm.expect(body.error.request_id).to.eql(pm.response.headers.get(\"X-Request-ID\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/courses/does-not-exist",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "courses",
+                "does-not-exist"
+              ]
+            },
+            "description": "Unknown or unpublished slugs return 404 with the standard error envelope."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Profile",
+      "description": "Authenticated student profile. Set access_token in the environment to test success responses; with an empty token the collection verifies 401 responses.",
+      "item": [
+        {
+          "name": "Get my profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.variables.get(\"access_token\");",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"request id header is present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\");",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});",
+                  "",
+                  "if (token) {",
+                  "    pm.test(\"status is 200 with an access token\", function () {",
+                  "        pm.response.to.have.status(200);",
+                  "    });",
+                  "    pm.test(\"profile fields are returned\", function () {",
+                  "        pm.expect(body.id).to.be.a(\"string\");",
+                  "        pm.expect(body.email === null || typeof body.email === 'string').to.eql(true);",
+                  "        pm.expect(body.full_name === null || typeof body.full_name === \"string\").to.eql(true);",
+                  "        pm.expect([\"student\", \"admin\"]).to.include(body.role);",
+                  "        pm.expect(body.created_at).to.be.a(\"string\");",
+                  "        pm.expect(body.updated_at).to.be.a(\"string\");",
+                  "    });",
+                  "} else {",
+                  "    pm.test(\"status is 401 without an access token\", function () {",
+                  "        pm.response.to.have.status(401);",
+                  "    });",
+                  "    pm.test(\"unauthorized error envelope\", function () {",
+                  "        pm.expect(body.error.code).to.eql(\"unauthorized\");",
+                  "        pm.expect(body.error.request_id).to.eql(pm.response.headers.get(\"X-Request-ID\"));",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Get the authenticated user's profile. Role is read from profiles.role in Postgres."
+          },
+          "response": []
+        },
+        {
+          "name": "Update my profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.variables.get(\"access_token\");",
+                  "const body = pm.response.json();",
+                  "",
+                  "if (token) {",
+                  "    pm.test(\"status is 200 with an access token\", function () {",
+                  "        pm.response.to.have.status(200);",
+                  "    });",
+                  "    pm.test(\"full_name is updated and role is unchanged\", function () {",
+                  "        pm.expect(body.full_name).to.eql(\"Yuvexa Student\");",
+                  "        pm.expect([\"student\", \"admin\"]).to.include(body.role);",
+                  "    });",
+                  "} else {",
+                  "    pm.test(\"status is 401 without an access token\", function () {",
+                  "        pm.response.to.have.status(401);",
+                  "    });",
+                  "    pm.test(\"unauthorized error envelope\", function () {",
+                  "        pm.expect(body.error.code).to.eql(\"unauthorized\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Update only full_name and/or phone. This example sets full_name; email and role cannot be changed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Yuvexa Student\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject role change",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.variables.get(\"access_token\");",
+                  "const body = pm.response.json();",
+                  "",
+                  "if (token) {",
+                  "    pm.test(\"status is 422 with an access token\", function () {",
+                  "        pm.response.to.have.status(422);",
+                  "    });",
+                  "    pm.test(\"validation error envelope\", function () {",
+                  "        pm.expect(body.error.code).to.eql(\"validation_error\");",
+                  "    });",
+                  "} else {",
+                  "    pm.test(\"status is 401 without an access token\", function () {",
+                  "        pm.response.to.have.status(401);",
+                  "    });",
+                  "    pm.test(\"unauthorized error envelope\", function () {",
+                  "        pm.expect(body.error.code).to.eql(\"unauthorized\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Attempting to change role (or email) is rejected with 422 when authenticated, or 401 without a token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Contact",
+      "description": "Public contact endpoint. Submissions are stored in contact_submissions; no email is sent yet.",
+      "item": [
+        {
+          "name": "Submit contact enquiry",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"request id header is present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\");",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});",
+                  "",
+                  "pm.test(\"submission is acknowledged\", function () {",
+                  "    pm.expect(body.status).to.eql(\"received\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/contact",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "contact"
+              ]
+            },
+            "description": "Store a contact enquiry and return 201 received.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Rao\",\n  \"email\": \"asha@example.com\",\n  \"phone\": \"+91 9000000000\",\n  \"subject\": \"Course enquiry\",\n  \"message\": \"Please share more details about the courses.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject invalid contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"validation error envelope\", function () {",
+                  "    pm.expect(body.error.code).to.eql(\"validation_error\");",
+                  "    pm.expect(body.error.request_id).to.eql(pm.response.headers.get(\"X-Request-ID\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/contact",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "contact"
+              ]
+            },
+            "description": "Invalid contact payloads return 422 with the standard error envelope and are not stored.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"email\": \"not-an-email\",\n  \"message\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }
